@@ -1,0 +1,32 @@
+<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"><title>مدیریت مجوزهای سیروان</title>
+<style>body{background:#edf3fa;color:#203858;font:16px/1.9 Tahoma,sans-serif;margin:0}main{max-width:470px;margin:auto;padding:20px}section{background:white;border-radius:20px;padding:18px;margin:16px 0}h1{font-size:22px;margin:0}small{color:#875320}button,input,textarea{box-sizing:border-box;width:100%;padding:12px;border-radius:12px;border:1px solid #ccd7e4;font:inherit;margin:5px 0}button{background:#17497f;color:white}textarea{direction:ltr;font:16px monospace}#msg{color:#912c16;position:sticky;top:0;background:#fff4dd}#msg:not(:empty){padding:10px}</style>
+<main><small>مهندسین مشاور سیروان · نسخه آزمایشی</small><h1>مدیریت مجوزهای سیروان</h1><div id="msg" role="status"></div>
+<section hidden id="setup">فقط بار اول، در تب معمولی Safari کلید بسازید. رمز طولانی و یکتا انتخاب کنید. رمز را برای هیچ‌کس نفرستید. حذف داده‌های سایت یا فراموشی رمز نیاز به ثبت کلید جدید دارد.
+<input id="pw" type="password" placeholder="رمز مدیر، حداقل ۱۴ نویسه" autocomplete="new-password"><input id="again" type="password" placeholder="تکرار رمز" autocomplete="new-password"><button id="create">ساخت کلید این مرورگر</button></section>
+<div hidden id="ready"><section>کلید عمومی مدیر<textarea readonly rows="5" id="pub"></textarea><button id="copy">کپی کلید عمومی مدیر</button>فقط این کلید را برای ثبت در نسخه کارکنان تحویل دهید. تا پیش از ثبت، مجوزها پذیرفته نمی‌شوند.</section>
+<section>صدور مجوز<textarea id="req" rows="4" placeholder="SVR1" spellcheck="false" autocapitalize="off"></textarea><input id="pass" type="password" autocomplete="off" placeholder="رمز مدیر"><button id="sign">بررسی و امضا</button><div hidden id="result"><textarea readonly id="out" rows="4"></textarea><button id="send">کپی مجوز</button>فقط به شماره تأییدشده همکار بفرستید.</div></section></div></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), enc=s=>new TextEncoder().encode(s), alg={name:'ECDSA',namedCurve:'P-256'}, fmt=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const store='sirvan.issuer.v1', notice=s=>$('msg').textContent=s;
+let record;
+function show(r){record=r;$('pub').value=r.pub;$('setup').hidden=true;$('ready').hidden=false;}
+async function cipher(p,salt,iv,data,encrypt){
+ const sub=crypto.subtle,k=await sub.importKey('raw',enc(p),'PBKDF2',false,['deriveKey']);
+ const key=await sub.deriveKey({name:'PBKDF2',hash:'SHA-256',iterations:600000,salt:new Uint8Array(salt)},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+ return sub[encrypt?'encrypt':'decrypt']({name:'AES-GCM',iv:new Uint8Array(iv)},key,new Uint8Array(data));
+}
+function der(raw){if(raw.length!==64)throw Error();function integer(a){let i=0;while(i<31&&!a[i])i++;let v=Array.from(a.slice(i));if(v[0]&128)v.unshift(0);return [2,v.length,...v]}
+ let body=[...integer(raw.slice(0,32)),...integer(raw.slice(32))];return Uint8Array.of(48,body.length,...body)}
+async function issue(r,p,text){const sub=crypto.subtle,bytes=await cipher(p,r.salt,r.iv,r.data,false),key=await sub.importKey('pkcs8',bytes,alg,false,['sign']);const sig=new Uint8Array(await sub.sign({name:'ECDSA',hash:'SHA-256'},key,enc(text)));return 'SVL1.'+fmt(der(sig))}
+$('create').onclick=async function(){let p=$('pw').value;if(p.trim().length<14||p!==$('again').value)return notice('رمز را طولانی‌تر کنید و تکرار آن را بررسی کنید.');this.disabled=true;notice('در حال ساخت…');try{
+ const sub=crypto.subtle,pair=await sub.generateKey(alg,true,['sign','verify']),rand=n=>Array.from(crypto.getRandomValues(new Uint8Array(n))),salt=rand(16),iv=rand(12),pub='SVK1.'+fmt(await sub.exportKey('spki',pair.publicKey)),data=Array.from(new Uint8Array(await cipher(p,salt,iv,await sub.exportKey('pkcs8',pair.privateKey),true)));
+ const r={pub,salt,iv,data};await issue(r,p,'test');if(localStorage.getItem(store)!==null)throw Error();localStorage.setItem(store,JSON.stringify(r));show(JSON.parse(localStorage.getItem(store)));notice('کلید ساخته شد.');$('pw').value=$('again').value='';
+ }catch{notice('ساخت یا ذخیره انجام نشد. صفحه را دوباره باز کنید.')}finally{this.disabled=false}};
+function clearResult(){$('result').hidden=true;$('out').value=''}$('req').oninput=clearResult;
+$('sign').onclick=async function(){clearResult();const raw=$('req').value.trim(),a=raw.split('\n'),p=$('pass').value;$('pass').value='';if(a.length!==3||a[0]!=='SVR1'||!(/^[\p{L}\p{M}‌ -]{3,80}$/u.test(a[1]))||!a[1].trim().includes(' ')||!(/^[A-Za-z0-9_-]{43}$/).test(a[2]))return notice('درخواست کامل سه‌خطی وارد کنید.');if(!confirm(a[1]+'\n'+a[2]+'\nهویت و شناسه نصب را از راه دیگری بررسی کرده‌اید؟ مجوز صادر شود؟'))return;
+ this.disabled=true;try{let result=await issue(record,p,raw);if(raw!==$('req').value.trim())return;$('out').value=result;$('result').hidden=false;notice('مجوز صادر شد.')}catch{notice('رمز نادرست است یا کلید قابل استفاده نیست.')}finally{this.disabled=false}};
+for(const [b,t] of [['copy','pub'],['send','out']])$(b).onclick=async()=>{try{await navigator.clipboard.writeText($(t).value);notice('کپی شد.')}catch{$(t).select();notice('متن را دستی کپی کنید.')}};
+window.onpagehide=()=>{$('pass').value=$('pw').value=$('again').value=$('req').value='';clearResult()};
+try{if(!location.protocol.startsWith('https')||!crypto.subtle||window.top!==window.self)throw Error();const saved=localStorage.getItem(store);if(saved===null)$('setup').hidden=false;else show(JSON.parse(saved))}catch{notice('صفحه را مستقیماً روی HTTPS با امکان ذخیره داده باز کنید.')}
+</script></html>
